@@ -7,12 +7,12 @@ A tiny web app that turns any public GitHub repo’s Issues into a *triage-ready
 
 ## Live demo
 
-TBD (deployment not yet configured).
+TBD. This repo includes `render.yaml` + `Dockerfile` for one-click Render deploy.
 
 ## Run locally
 
 ```bash
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
