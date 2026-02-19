@@ -10,7 +10,24 @@
           <a href="{{ repo.html_url }}" target="_blank">Open on GitHub</a>
           <span class="muted">•</span>
           <a href="/api/repo/{{ owner }}/{{ name }}" target="_blank">API JSON</a>
+          <span class="muted">•</span>
+          <a href="/export/{{ owner }}/{{ name }}?pages={{ pages }}&state={{ state }}" target="_blank">Export triage.md</a>
         </div>
+
+        <form method="get" action="/repo/{{ owner }}/{{ name }}" style="margin-top:12px; display:flex; gap:10px; align-items:end; flex-wrap:wrap;">
+          <div>
+            <div class="muted" style="font-size:12px;">State</div>
+            <select name="state" style="padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); color: var(--text);">
+              <option value="open" {% if state=='open' %}selected{% endif %}>open</option>
+              <option value="closed" {% if state=='closed' %}selected{% endif %}>closed</option>
+            </select>
+          </div>
+          <div>
+            <div class="muted" style="font-size:12px;">Pages (1-5)</div>
+            <input type="text" name="pages" value="{{ pages }}" style="width:90px;" />
+          </div>
+          <button type="submit">Refresh</button>
+        </form>
       </div>
       <div class="muted" style="text-align:right;">
         <div>Fetched: {{ fetched_human }}</div>

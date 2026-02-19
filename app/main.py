@@ -5,7 +5,7 @@ import re
 from typing import Any
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 
 from pathlib import Path
@@ -13,6 +13,7 @@ from pathlib import Path
 from .db import init_db
 from .github import get_repo, list_issues
 from .triage import compute_issue_stats
+from .export import to_markdown
 
 app = FastAPI(title="IssueLens")
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
@@ -52,7 +53,10 @@ def open_repo(repo: str = Form(...)):
 
 
 @app.get("/repo/{owner}/{name}", response_class=HTMLResponse)
-def repo_page(request: Request, owner: str, name: str):
+def repo_page(request: Request, owner: str, name: str, pages: int = 2, state: str = "open"):
+    pages = max(1, min(int(pages), 5))
+    state = state if state in {"open", "closed"} else "open"
+
     rr = get_repo(owner, name)
     if rr.status_code != 200:
         return templates.TemplateResponse(
@@ -64,13 +68,13 @@ def repo_page(request: Request, owner: str, name: str):
             status_code=400,
         )
 
-    # fetch first 2 pages (up to 200 issues) for a useful MVP snapshot
-    pages: list[dict[str, Any]] = []
+    # fetch up to N pages (each up to 100)
+    items: list[dict[str, Any]] = []
     from_cache = True
     fetched_at = dt.datetime.now(dt.timezone.utc)
 
-    for p in (1, 2):
-        ir = list_issues(owner, name, state="open", per_page=100, page=p)
+    for p in range(1, pages + 1):
+        ir = list_issues(owner, name, state=state, per_page=100, page=p)
         if ir.status_code != 200:
             return templates.TemplateResponse(
                 "index.html",
@@ -82,9 +86,9 @@ def repo_page(request: Request, owner: str, name: str):
             )
         if not ir.from_cache:
             from_cache = False
-        pages.extend(ir.json)
+        items.extend(ir.json)
 
-    stats = compute_issue_stats(pages)
+    stats = compute_issue_stats(items)
 
     return templates.TemplateResponse(
         "repo.html",
@@ -96,25 +100,56 @@ def repo_page(request: Request, owner: str, name: str):
             "stats": stats,
             "from_cache": from_cache,
             "fetched_human": fetched_at.strftime("%Y-%m-%d %H:%M UTC"),
+            "pages": pages,
+            "state": state,
         },
     )
 
 
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/export/{owner}/{name}")
+def export(owner: str, name: str, pages: int = 2, state: str = "open"):
+    pages = max(1, min(int(pages), 5))
+    state = state if state in {"open", "closed"} else "open"
+
+    rr = get_repo(owner, name)
+    if rr.status_code != 200:
+        return PlainTextResponse(f"repo_fetch_failed ({rr.status_code})", status_code=400)
+
+    items: list[dict[str, Any]] = []
+    for p in range(1, pages + 1):
+        ir = list_issues(owner, name, state=state, per_page=100, page=p)
+        if ir.status_code != 200:
+            return PlainTextResponse(f"issues_fetch_failed ({ir.status_code})", status_code=400)
+        items.extend(ir.json)
+
+    stats = compute_issue_stats(items)
+    md = to_markdown(owner, name, state=state, pages=pages, stats=stats, fetched_at=dt.datetime.now(dt.timezone.utc))
+    return PlainTextResponse(md, media_type="text/markdown")
+
+
 @app.get("/api/repo/{owner}/{name}")
-def repo_api(owner: str, name: str):
+def repo_api(owner: str, name: str, pages: int = 2, state: str = "open"):
+    pages = max(1, min(int(pages), 5))
+    state = state if state in {"open", "closed"} else "open"
+
     rr = get_repo(owner, name)
     if rr.status_code != 200:
         return JSONResponse({"error": "repo_fetch_failed", "status": rr.status_code, "body": rr.json}, status_code=400)
 
-    pages: list[dict[str, Any]] = []
-    for p in (1, 2):
-        ir = list_issues(owner, name, state="open", per_page=100, page=p)
+    items: list[dict[str, Any]] = []
+    for p in range(1, pages + 1):
+        ir = list_issues(owner, name, state=state, per_page=100, page=p)
         if ir.status_code != 200:
             return JSONResponse(
                 {"error": "issues_fetch_failed", "status": ir.status_code, "body": ir.json},
                 status_code=400,
             )
-        pages.extend(ir.json)
+        items.extend(ir.json)
 
-    stats = compute_issue_stats(pages)
-    return {"repo": rr.json, "stats": stats, "sample_size": len(pages)}
+    stats = compute_issue_stats(items)
+    return {"repo": rr.json, "stats": stats, "sample_size": len(items), "pages": pages, "state": state}
