@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block content %}
+  <div class="card">
+    <h2 style="margin:0 0 10px;">Open a repo</h2>
+    <form method="post" action="/open">
+      <div class="grid">
+        <div class="col-12">
+          <label class="muted">Paste: <code>owner/repo</code> or a GitHub URL</label>
+          <div style="display:flex; gap:10px; margin-top:8px;">
+            <input type="text" name="repo" placeholder="facebook/react" required />
+            <button type="submit">Open</button>
+          </div>
+        </div>
+      </div>
+    </form>
+
+    {% if error %}
+      <p style="margin-top:12px; color: #ff9b9b;">{{ error }}</p>
+    {% endif %}
+
+    <div class="muted" style="margin-top:14px;">
+      This app only reads public data.
+    </div>
+  </div>
+{% endblock %}

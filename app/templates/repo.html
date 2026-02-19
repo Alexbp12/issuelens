@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+
+{% block content %}
+  <div class="card" style="margin-bottom:14px;">
+    <div style="display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+      <div>
+        <div style="font-size:18px; font-weight:800;">{{ repo.full_name }}</div>
+        <div class="muted" style="margin-top:4px;">{{ repo.description or '' }}</div>
+        <div style="margin-top:10px;">
+          <a href="{{ repo.html_url }}" target="_blank">Open on GitHub</a>
+          <span class="muted">•</span>
+          <a href="/api/repo/{{ owner }}/{{ name }}" target="_blank">API JSON</a>
+        </div>
+      </div>
+      <div class="muted" style="text-align:right;">
+        <div>Fetched: {{ fetched_human }}</div>
+        <div>Cache: {% if from_cache %}<span class="pill">hit</span>{% else %}<span class="pill warn">miss</span>{% endif %}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card col-3">
+      <div class="muted">Open issues</div>
+      <div class="kpi">{{ stats.counts.open_issues }}</div>
+    </div>
+    <div class="card col-3">
+      <div class="muted">Unlabeled</div>
+      <div class="kpi">{{ stats.counts.unlabeled }}</div>
+    </div>
+    <div class="card col-3">
+      <div class="muted">Unassigned</div>
+      <div class="kpi">{{ stats.counts.unassigned }}</div>
+    </div>
+    <div class="card col-3">
+      <div class="muted">Median days since update</div>
+      <div class="kpi">{{ stats.median_days_since_update }}</div>
+    </div>
+
+    <div class="card col-6">
+      <h3 style="margin:0;">Triage checklist</h3>
+      <ul>
+        {% for item in stats.triage_checklist %}
+          <li>{{ item }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <div class="card col-6">
+      <h3 style="margin:0;">Top labels</h3>
+      <div style="margin-top:10px;">
+        {% for l in stats.top_labels %}
+          <span class="pill">{{ l.name }} ({{ l.count }})</span>
+        {% endfor %}
+        {% if stats.top_labels|length == 0 %}
+          <div class="muted">No labels found on open issues (or no open issues).</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card col-6">
+      <h3 style="margin:0;">Good first issues</h3>
+      <ul>
+        {% for it in stats.lists.good_first %}
+          <li><a href="{{ it.url }}" target="_blank">#{{ it.number }}</a> — {{ it.title }}</li>
+        {% endfor %}
+        {% if stats.lists.good_first|length == 0 %}
+          <li class="muted">None detected (labels might differ).</li>
+        {% endif %}
+      </ul>
+    </div>
+
+    <div class="card col-6">
+      <h3 style="margin:0;">Needs repro / needs info</h3>
+      <ul>
+        {% for it in stats.lists.needs_repro %}
+          <li><a href="{{ it.url }}" target="_blank">#{{ it.number }}</a> — {{ it.title }}</li>
+        {% endfor %}
+        {% if stats.lists.needs_repro|length == 0 %}
+          <li class="muted">None detected.</li>
+        {% endif %}
+      </ul>
+    </div>
+
+    <div class="card col-12">
+      <h3 style="margin:0;">Stale candidates</h3>
+      <div class="muted" style="margin-top:6px;">Issues not updated in 90+ days (first 25)</div>
+      <ul>
+        {% for it in stats.lists.stale_90 %}
+          <li>
+            <a href="{{ it.url }}" target="_blank">#{{ it.number }}</a>
+            — {{ it.title }}
+            <span class="muted">(updated {{ it.updated_at }})</span>
+          </li>
+        {% endfor %}
+        {% if stats.lists.stale_90|length == 0 %}
+          <li class="muted">No 90+ day stale issues found.</li>
+        {% endif %}
+      </ul>
+    </div>
+  </div>
+{% endblock %}
