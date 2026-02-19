@@ -72,6 +72,7 @@ def repo_page(request: Request, owner: str, name: str, pages: int = 2, state: st
     cached = repo_stats_get(cache_key)
 
     fetched_at = dt.datetime.now(dt.timezone.utc)
+    rate_remaining = None
     if cached and fetched_at.timestamp() - cached.get("computed_at", 0) <= 300:
         stats = cached
         from_cache = True
@@ -93,6 +94,8 @@ def repo_page(request: Request, owner: str, name: str, pages: int = 2, state: st
                 )
             if not ir.from_cache:
                 from_cache = False
+            # capture rate-limit header when available
+            rate_remaining = ir.headers.get("X-RateLimit-Remaining") or ir.headers.get("x-ratelimit-remaining")
             items.extend(ir.json)
 
         stats = compute_issue_stats(items)
@@ -110,6 +113,7 @@ def repo_page(request: Request, owner: str, name: str, pages: int = 2, state: st
             "fetched_human": fetched_at.strftime("%Y-%m-%d %H:%M UTC"),
             "pages": pages,
             "state": state,
+            "rate_remaining": rate_remaining,
         },
     )
 

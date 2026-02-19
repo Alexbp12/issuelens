@@ -32,6 +32,7 @@
       <div class="muted" style="text-align:right;">
         <div>Fetched: {{ fetched_human }}</div>
         <div>Cache: {% if from_cache %}<span class="pill">hit</span>{% else %}<span class="pill warn">miss</span>{% endif %}</div>
+        {% if rate_remaining %}<div>Rate remaining: {{ rate_remaining }}</div>{% endif %}
       </div>
     </div>
   </div>
