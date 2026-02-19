@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 
 from pathlib import Path
 
-from .db import init_db
+from .db import init_db, repo_stats_get, repo_stats_put
 from .github import get_repo, list_issues
 from .triage import compute_issue_stats
 from .export import to_markdown
@@ -68,27 +68,35 @@ def repo_page(request: Request, owner: str, name: str, pages: int = 2, state: st
             status_code=400,
         )
 
-    # fetch up to N pages (each up to 100)
-    items: list[dict[str, Any]] = []
-    from_cache = True
+    cache_key = f"{owner}/{name}|state={state}|pages={pages}"
+    cached = repo_stats_get(cache_key)
+
     fetched_at = dt.datetime.now(dt.timezone.utc)
+    if cached and fetched_at.timestamp() - cached.get("computed_at", 0) <= 300:
+        stats = cached
+        from_cache = True
+    else:
+        # fetch up to N pages (each up to 100)
+        items: list[dict[str, Any]] = []
+        from_cache = True
 
-    for p in range(1, pages + 1):
-        ir = list_issues(owner, name, state=state, per_page=100, page=p)
-        if ir.status_code != 200:
-            return templates.TemplateResponse(
-                "index.html",
-                {
-                    "request": request,
-                    "error": f"GitHub Issues API error ({ir.status_code}). Try again later or set GITHUB_TOKEN.",
-                },
-                status_code=400,
-            )
-        if not ir.from_cache:
-            from_cache = False
-        items.extend(ir.json)
+        for p in range(1, pages + 1):
+            ir = list_issues(owner, name, state=state, per_page=100, page=p)
+            if ir.status_code != 200:
+                return templates.TemplateResponse(
+                    "index.html",
+                    {
+                        "request": request,
+                        "error": f"GitHub Issues API error ({ir.status_code}). Try again later or set GITHUB_TOKEN.",
+                    },
+                    status_code=400,
+                )
+            if not ir.from_cache:
+                from_cache = False
+            items.extend(ir.json)
 
-    stats = compute_issue_stats(items)
+        stats = compute_issue_stats(items)
+        repo_stats_put(cache_key, stats)
 
     return templates.TemplateResponse(
         "repo.html",
@@ -120,14 +128,22 @@ def export(owner: str, name: str, pages: int = 2, state: str = "open"):
     if rr.status_code != 200:
         return PlainTextResponse(f"repo_fetch_failed ({rr.status_code})", status_code=400)
 
-    items: list[dict[str, Any]] = []
-    for p in range(1, pages + 1):
-        ir = list_issues(owner, name, state=state, per_page=100, page=p)
-        if ir.status_code != 200:
-            return PlainTextResponse(f"issues_fetch_failed ({ir.status_code})", status_code=400)
-        items.extend(ir.json)
+    cache_key = f"{owner}/{name}|state={state}|pages={pages}"
+    cached = repo_stats_get(cache_key)
 
-    stats = compute_issue_stats(items)
+    if cached and dt.datetime.now(dt.timezone.utc).timestamp() - cached.get("computed_at", 0) <= 300:
+        stats = cached
+    else:
+        items: list[dict[str, Any]] = []
+        for p in range(1, pages + 1):
+            ir = list_issues(owner, name, state=state, per_page=100, page=p)
+            if ir.status_code != 200:
+                return PlainTextResponse(f"issues_fetch_failed ({ir.status_code})", status_code=400)
+            items.extend(ir.json)
+
+        stats = compute_issue_stats(items)
+        repo_stats_put(cache_key, stats)
+
     md = to_markdown(owner, name, state=state, pages=pages, stats=stats, fetched_at=dt.datetime.now(dt.timezone.utc))
     return PlainTextResponse(md, media_type="text/markdown")
 
@@ -141,15 +157,27 @@ def repo_api(owner: str, name: str, pages: int = 2, state: str = "open"):
     if rr.status_code != 200:
         return JSONResponse({"error": "repo_fetch_failed", "status": rr.status_code, "body": rr.json}, status_code=400)
 
-    items: list[dict[str, Any]] = []
-    for p in range(1, pages + 1):
-        ir = list_issues(owner, name, state=state, per_page=100, page=p)
-        if ir.status_code != 200:
-            return JSONResponse(
-                {"error": "issues_fetch_failed", "status": ir.status_code, "body": ir.json},
-                status_code=400,
-            )
-        items.extend(ir.json)
+    cache_key = f"{owner}/{name}|state={state}|pages={pages}"
+    cached = repo_stats_get(cache_key)
 
-    stats = compute_issue_stats(items)
-    return {"repo": rr.json, "stats": stats, "sample_size": len(items), "pages": pages, "state": state}
+    if cached and dt.datetime.now(dt.timezone.utc).timestamp() - cached.get("computed_at", 0) <= 300:
+        stats = cached
+        sample_size = None
+        stats_cache = True
+    else:
+        items: list[dict[str, Any]] = []
+        for p in range(1, pages + 1):
+            ir = list_issues(owner, name, state=state, per_page=100, page=p)
+            if ir.status_code != 200:
+                return JSONResponse(
+                    {"error": "issues_fetch_failed", "status": ir.status_code, "body": ir.json},
+                    status_code=400,
+                )
+            items.extend(ir.json)
+
+        stats = compute_issue_stats(items)
+        repo_stats_put(cache_key, stats)
+        sample_size = len(items)
+        stats_cache = False
+
+    return {"repo": rr.json, "stats": stats, "sample_size": sample_size, "pages": pages, "state": state, "stats_cache": stats_cache}

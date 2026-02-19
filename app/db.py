@@ -96,7 +96,9 @@ def repo_stats_get(repo: str) -> Optional[dict[str, Any]]:
         row = conn.execute("SELECT * FROM repo_stats WHERE repo = ?", (repo,)).fetchone()
         if not row:
             return None
-        return json.loads(row["stats_json"])
+        payload = json.loads(row["stats_json"])
+        payload["computed_at"] = int(row["computed_at"])
+        return payload
     finally:
         conn.close()
 
@@ -104,6 +106,9 @@ def repo_stats_get(repo: str) -> Optional[dict[str, Any]]:
 def repo_stats_put(repo: str, stats: dict[str, Any]) -> None:
     conn = _connect()
     try:
+        computed_at = int(time.time())
+        payload = dict(stats)
+        payload["computed_at"] = computed_at
         conn.execute(
             """
             INSERT INTO repo_stats(repo, computed_at, stats_json)
@@ -112,7 +117,7 @@ def repo_stats_put(repo: str, stats: dict[str, Any]) -> None:
               computed_at=excluded.computed_at,
               stats_json=excluded.stats_json;
             """,
-            (repo, int(time.time()), json.dumps(stats)),
+            (repo, computed_at, json.dumps(payload)),
         )
         conn.commit()
     finally:
